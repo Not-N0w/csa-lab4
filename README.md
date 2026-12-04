@@ -1,19 +1,21 @@
 ﻿# csa-lab4
 
-Макогон Ярослав P3218
+[Russian version / Русская версия](./README-ru.md)
+
+Yaroslav Makogon, P3218
 
 `lisp | cisc | harv | mc | tick | binary | stream | port | cstr | prob2 | cache`
 
 ---
 
-## Язык программирования
+## Programming language
 
-Lisp-подобный язык на S-выражениях. Программа - последовательность форм;
-каждая форма либо атом, либо список вида `(оператор аргументы...)`.
+The language is a Lisp dialect based on S-expressions. A program is a sequence of forms.
+Each form is either an atom or a list of the form `(operator arguments...)`.
 
-### Синтаксис (БНФ)
+### Syntax (BNF)
 
-```
+```bnf
 <program>   ::= <expr-list>
 <expr>      ::= <atom> | <list>
 <atom>      ::= <number> | <symbol> | <string>
@@ -22,176 +24,204 @@ Lisp-подобный язык на S-выражениях. Программа -
 
 <number>    ::= ["-"] <digit> {<digit>}
 <symbol>    ::= <letter> {<letter> | <digit> | "-" | "_"}
-<string>    ::= '"' {<char>} '"'        ; <char> - любой символ кроме '"'
+<string>    ::= '"' {<char>} '"'        ; <char> is any character except '"'
 ```
 
-Любой список `(f a b ...)` - применение `f` к аргументам. Специальные формы
-(`if`, `while`, `setq`, `defun`, `progn` и т.д.) - это списки с ключевым
-символом первым элементом; различие проводится на этапе кодогенерации.
+A list `(f a b ...)` represents the application of `f` to its arguments.
+Special forms (`if`, `while`, `setq`, `defun`, `progn`, etc.) are lists whose first
+element is a reserved symbol. The code generator distinguishes special forms from
+ordinary applications.
 
-### Семантика
+### Semantics
 
-**Стратегия вычислений.** Аппликативная (eager): аргументы вычисляются до
-применения операции, слева направо. Исключения - особые формы с ленивым
-поведением: `if` вычисляет только выбранную ветвь, `while` - тело по условию.
-Это достигается переходами в коде: в сгенерированной программе присутствуют обе
-ветви, но переходы исполняют только нужную.
+**Evaluation strategy.** Evaluation is applicative (eager). Arguments are evaluated
+from left to right before the operation is applied. Special forms with lazy behavior
+are exceptions. An `if` evaluates only the selected branch, and a `while` evaluates
+its body only while the condition holds. The compiler implements this behavior using
+jumps. The generated program contains both branches of an `if`, but the jumps ensure
+that only the selected branch runs.
 
-**Области видимости.** Глобальные переменные (`setq`) размещаются в статической
-памяти данных по фиксированным адресам. Параметры функций - на стеке, доступ
-относительно регистра кадра FP; благодаря этому рекурсия работает корректно
-(каждый вызов получает собственный кадр). Локальных переменных у функций нет.
+**Scope.** Global variables (`setq`) occupy fixed addresses in static data memory.
+Function parameters reside on the stack and are accessed relative to the frame
+pointer register, FP. Each call gets its own stack frame, so recursion works
+correctly. Functions have no local variables.
 
-**Типизация.** Динамическая, единственный тип значения - 32-битное машинное
-слово. Истина - `0x1`, ложь - `0x0`. Строка представлена указателем (адресом)
-на cstr в памяти данных.
+**Typing.** The language is dynamically typed. Its only value type is a 32-bit
+machine word. True is `0x1` and false is `0x0`. A string value is a pointer
+(the address of a null-terminated C string, or cstr, in data memory).
 
-**Литералы.**
-- Числовой (`42`) - кодируется непосредственной адресацией (`mov.l #42, D0`).
-- Строковый (`"Hi"`) - размещается в статической памяти данных (cstr, 1 символ =
-  1 машинное слово, завершается нулевым словом), в коде используется его адрес.
+**Literals**
 
-### Поддерживаемые конструкции
+- A numeric literal (`42`) uses immediate addressing (`mov.l #42, D0`).
+- A string literal (`"Hi"`) resides in static data memory as a cstr. Each character
+  occupies one machine word, and a zero word terminates the string. The generated
+  code uses the address of the string.
 
-| Форма    | Назначение                                                        |
-|----------|-------------------------------------------------------------------|
-| `setq`   | задать глобальную переменную: `(setq x (expr))`                   |
-| `if`     | ветвление: `(if cond expr1 expr2)`, `cond` возвращает 1 или 0     |
-| `while`  | цикл: `(while cond body...)`, `cond` возвращает 1 или 0           |
-| `progn`  | последовательность выражений, значение - у последнего             |
-| `defun`  | объявление функции: `(defun f (a b ...) body...)`; вызов `(f 1 x)`|
-| `read`   | считать слово (4 байта) из ввода: `(setq x (read))`               |
-| `print`  | вывести значение (слово, результат выражения): `(print (expr))`   |
-| `prints` | вывести строковый литерал: `(prints "Hi")`                        |
-| `alloc`  | выделить массив: `(alloc arr 100)` - 100 элементов, имя `arr`     |
-| `lget`   | прочитать элемент: `(lget arr i)`                                 |
-| `lset`   | записать элемент: `(lset arr i val)`                              |
+### Supported constructs
 
-Бинарные операции: `+ - * / and or`, вызов `([op] a b)`.
-Сравнения: `= != <`, результат 1 или 0.
+| Form | Purpose |
+|------|---------|
+| `setq` | Assign a value to a global variable using `(setq x (expr))`. |
+| `if` | Branch using `(if cond expr1 expr2)`, where `cond` returns 1 or 0. |
+| `while` | Loop using `(while cond body...)`, where `cond` returns 1 or 0. |
+| `progn` | Evaluate a sequence of expressions and return the value of the last one. |
+| `defun` | Define a function with `(defun f (a b ...) body...)` and call it with `(f 1 x)`. |
+| `read` | Read one word (4 bytes) from the input, as in `(setq x (read))`. |
+| `print` | Output the value of an expression as a word using `(print (expr))`. |
+| `prints` | Output a string literal using `(prints "Hi")`. |
+| `alloc` | Allocate an array. For example, `(alloc arr 100)` allocates 100 elements under the name `arr`. |
+| `lget` | Read an element using `(lget arr i)`. |
+| `lset` | Write an element using `(lset arr i val)`. |
+
+The binary operators are `+ - * / and or`. The invocation syntax is `([op] a b)`.
+
+The comparison operators `= != <` return 1 or 0.
 
 ---
 
-## Организация памяти
+## Memory organization
 
-**Машинное слово** - 32 бита. Память байтовая (ячейка = 1 байт), слова хранятся
-в big-endian. Архитектура гарвардская: раздельные память команд (IM) и память
-данных (DM).
+**Machine word.** A word is 32 bits wide. Memory is byte-addressable (one byte per
+cell), and words use big-endian byte order. The processor uses a Harvard architecture
+with separate instruction memory (IM) and data memory (DM).
 
-**Регистры:** D0-D3 (данные), A0-A3 (адресные), SP (стек), FP (указатель кадра),
-PC (счётчик команд), PS=NZVC (флаги). Все 32-битные, кроме PS, он 4-х битный.
+**Registers.** D0–D3 are data registers, A0–A3 are address registers, SP is the stack
+pointer, FP is the frame pointer, PC is the program counter, and PS holds the NZVC
+flags. All registers are 32 bits wide except PS, which is 4 bits wide.
 
-**Варианты адресации:** регистровая `Dx`, непосредственная `#imm`, косвенная
-`(Ax)`, со смещением `d(Ax)`, индексная `d(Ax,Yx)`, пред-декремент `-(Ax)`,
-пост-инкремент `(Ax)+`.
+**Addressing modes.** The processor supports register `Dx`, immediate `#imm`,
+indirect `(Ax)`, displacement `d(Ax)`, indexed `d(Ax,Yx)`, predecrement `-(Ax)`,
+and postincrement `(Ax)+` addressing.
 
-**Размещение по сущностям:**
-- Литералы. Числовые - непосредственной адресацией в коде. Строковые - в
-  статическую DM с адреса `0x1000`, подряд, каждый символ занимает слово
-  (4 байта), строка завершается нулевым словом.
-- Константы. Отдельно не выделяются - числовые литералы кодируются в инструкции.
-- Переменные. Глобальные - в статическую DM с адреса 0, шаг 4 байта, по одному
-  слову. Параметры функций - на стеке, доступ `d(FP)`.
-- Массивы. В статической DM с адреса `0x2000`, выделяются по `alloc`.
-- Инструкции. В IM, размещаются последовательно при ассемблировании; переменной
-  длины (2-7 байт).
-- Процедуры. Код функции вставляется в поток инструкций, обёрнут `jmp` через
-  тело (при линейном проходе тело пропускается, исполняется только по `call`).
-  Вызов: аргументы на стек -> `call` -> очистка стека. `call`/`ret` сохраняют и
-  восстанавливают FP и адрес возврата.
+**Memory layout**
 
-**Время отклика памяти.** Для IM и DM установлено время отклика 5 тактов. В
-микрокоде есть циклы ожидания готовности, в которых устройство управления
-проверяет, готова ли память к чтению/записи (переходы `not_im_rdy`,
-`not_dm_rdy`). Пока память не готова, CU крутится в цикле ожидания.
+- **Literals.** Numeric literals appear in the code as immediate operands. String
+  literals occupy consecutive locations in static DM starting at `0x1000`. Each
+  character occupies one word (4 bytes), and a zero word terminates each string.
+- **Constants.** Constants have no separate storage. Instructions encode numeric
+  literals directly.
+- **Variables.** Global variables occupy one word each in static DM, starting at
+  address 0 and advancing in 4-byte steps. Function parameters reside on the stack
+  and use `d(FP)` addressing.
+- **Arrays.** The `alloc` form reserves space in static DM starting at `0x2000`.
+- **Instructions.** The assembler places instructions consecutively in IM.
+  Instruction lengths range from 2 to 7 bytes.
+- **Procedures.** The compiler inserts each function into the instruction stream
+  and places a `jmp` before its body. Sequential execution skips the body, which
+  runs only when invoked by `call`. The calling sequence pushes the arguments
+  onto the stack, executes `call`, and cleans up the stack. The `call` and `ret`
+  instructions save and restore FP and the return address.
+
+**Memory latency.** Both IM and DM have a response time of 5 clock cycles.
+The microcode contains wait loops in which the control unit (CU) checks whether
+memory is ready for a read or write using the `not_im_rdy` and `not_dm_rdy`
+branches. The CU stays in the loop until memory is ready.
 
 ---
 
-## Система команд
+## Instruction set
 
-**Типы данных:** 32-битные слова. Память байтовая, big-endian.
+**Data types.** The processor operates on 32-bit words in byte-addressable,
+big-endian memory.
 
-**Long и byte.** Часть инструкций поддерживает два режима данных: `.l`
-(длинный, 4 байта) и `.b` (байтовый, 1 байт), аналогично wrench. Режим кодируется
-битом `lb` в опкоде. В байтовом режиме операция затрагивает только младший байт,
-а пред-декремент / пост-инкремент адресных регистров идут с шагом 1 (в длинном -
-с шагом 4).
+**Long and byte modes.** As in Wrench, some instructions support two operand sizes,
+`.l` (long, 4 bytes) and `.b` (byte, 1 byte). The `lb` bit in the opcode selects
+the mode. In byte mode, the operation affects only the least significant byte.
+Address register predecrement and postincrement use a step of 1 in byte mode
+and 4 in long mode.
 
-**Ввод-вывод:** port-mapped, специальные инструкции `in`/`out`. Три порта
-(на ввод и на вывод), адресуются номером. Обмен идёт машинными словами (4 байта).
-Ввод - поток слов (токенов). Задержка готовности порта - 5 тактов,
-обрабатывается так же, как задержка IM/DM.
+**Input and output.** The processor uses port-mapped I/O with dedicated `in` and
+`out` instructions. Three numbered ports are available for input and output.
+Each transfer carries one machine word (4 bytes). Input is a stream of words
+(tokens). A port takes 5 cycles to become ready. The processor handles this delay
+in the same way as IM and DM latency.
 
-**Поток управления:** абсолютные переходы `jmp`/`call` (4-байтный адрес),
-условные `beq/bne/bmi/bpl/bvs/bcs/bcc` (PC-relative, 2-байтное смещение), `ret`.
+**Control flow.** The ISA provides absolute jumps and calls (`jmp`, `call`, with a
+4-byte address), conditional branches (`beq/bne/bmi/bpl/bvs/bcs/bcc`, with a
+2-byte PC-relative displacement), and `ret`.
 
-**Количество тактов на команду.** Сильно варьируется и зависит от типа
-микрокоманды, адресации операндов и заданной задержки io/dm/im. В среднем
-порядка 20-40 тактов на команду (с учётом задержки обращения к памяти в 5
-тактов). Это не очень эффективно, но повышение производительности здесь требует
-серьёзных усилий: очередь предвыборки (как в Intel 8086), оптимизация
-микрокода, добавление кэша или конвейера.
+**Cycles per instruction.** The cycle count varies considerably with the
+microinstruction type, operand addressing modes, and configured I/O, DM, and IM
+latencies. With a memory access latency of 5 cycles, instructions take roughly
+20–40 cycles on average. This is fairly inefficient, but improving performance
+would require substantial work. Possible approaches include an instruction
+prefetch queue like the one in the Intel 8086, microcode optimization, a cache,
+or a pipeline.
 
-Подробнее про ISA: [docs/isa.md](./docs/isa.md).
+For more information about the ISA, see [docs/isa.md](./docs/isa.md).
 
-### Кодирование инструкции
+### Instruction encoding
 
-Опкод - 16 бит:
+The opcode is 16 bits wide.
 
-```
+```text
 [lb:1][instr:4][instr_type:3][arg1_type:3][arg2_type:3][is_addr_dest:1][rsv:1]
 ```
 
-- `lb` - длина операнда: 1 = слово (4 байта), 0 = байт.
-- `instr_type` - 000 system, 001 alu, 010 control, 011 io.
-- `arg*_type` - режим адресации операнда (none/ind/disp/idx/imm/reg/pre/post).
-- `is_addr_dest` - приёмник является памятью.
+- `lb` specifies the operand size. A value of 1 selects a word (4 bytes), and 0 selects a byte.
+- `instr_type` specifies the instruction class. The encodings are `000` for system,
+  `001` for ALU, `010` for control flow, and `011` for I/O.
+- `arg*_type` specifies the operand addressing mode (`none/ind/disp/idx/imm/reg/pre/post`).
+- `is_addr_dest` indicates that the destination is a memory location.
 
-За опкодом следуют байты операндов: регистр - 1 байт (номер в младших 4 битах),
-непосредственный операнд - 4 байта, смещение - 2 байта. Полная инструкция -
-2-7 байт. `call`/`ret` всегда кодируются с `lb=1` (шаг стека 4 байта).
+Operand bytes follow the opcode. A register occupies 1 byte, with its number in
+the low 4 bits. An immediate operand occupies 4 bytes, and a displacement occupies
+2 bytes. A complete instruction occupies 2–7 bytes. The assembler always encodes
+`call` and `ret` with `lb=1`, so the stack advances in 4-byte steps.
 
 ---
 
-## Транслятор
+## Translator
 
-Реализованы два транслятора: Lisp -> ASM и ASM -> байты. Писать транслятор из
-Lisp (хоть и урезанного) сразу в байткод такой ISA оказалось ох как тяжело, а отлаживать
-ещё тяжелее. Поэтому Lisp сначала транслируется в ассемблер, а ассемблер - в байты.
-Так логика разложения адресов и перевода мнемоник в байты вынесена в
-`asm.translator`, а в `lisp.translator` осталась в основном смысловая часть -
-трансляция Lisp в инструкции ISA.
+I implemented two translators, one from Lisp to assembly and one from assembly
+to bytes. Translating even this limited dialect of Lisp directly into machine code
+for this ISA turned out to be very difficult. Debugging it was even harder.
+I therefore split translation into two stages. Lisp first compiles to assembly,
+and the assembler then emits bytes. This puts address resolution and mnemonic
+encoding in `asm.translator`, leaving `lisp.translator` mainly responsible for
+mapping the semantics of Lisp expressions to ISA instructions.
 
+```mermaid
+flowchart TD
+    L["code.lisp"] --> LT["lisp.translator · generate_asm"]
+    LT -->|ASM| AT["asm.translator · assemble"]
+    A["code.asm"] --> AT
+    AT -->|Bytes| B["binio"]
+    LT -->|Initial data| B
+    AT --> H["code_hex · listing"]
+    AT --> D["disasm_map"]
+    B --> IM["out.im.bin"]
+    B --> DM["out.dm.bin"]
+    IM --> M["model.py · DataPath and microcoded ControlUnit"]
+    DM --> M
+    I["io.in"] --> M
+    D -->|Mnemonics| M
+    M --> J["journal.log"]
+    M --> O["Port output"]
 ```
-  code.lisp                                                       io.in
-      |                                                             |
-      v          ASM                  байты      out.im.bin         v
-  [lisp.translator]--->[asm.translator]--->[binio]---+---> [model.py] ---> журнал
-   generate_asm      assemble                     |      DataPath  ---> вывод
-                     code_hex --> листинг   out.dm.bin   ControlUnit
-                     disasm_map               (бинарь)   (microcode)
-```
 
-**Общий поток.** Точек входа две (выбирается в stdin при запуске `main`: `lisp`
-или `asm`). Входные файлы: `code.lisp` (для asm-режима - `code.asm`) с исходным
-кодом и `io.in` с входными буферами для io. Если режим `lisp`, исходник
-сначала транслируется в ASM, и формируется бинарник данных `out.dm.bin`. Затем
-ASM транслируется в `out.im.bin`. После трансляции `out.im.bin` + `out.dm.bin` +
-`io.in` поступают в модель процессора. На выходе - вывод io и `journal.log`.
+**Overall flow.** There are two entry modes. When starting `main`, select `lisp`
+or `asm` via standard input. The input files are `code.lisp` (or `code.asm` in
+assembly mode) for the source code and `io.in` for the I/O input buffers.
+In `lisp` mode, the translator first generates assembly and produces the binary
+data image `out.dm.bin`. The assembler then produces `out.im.bin`. Once translation
+is complete, the processor model takes `out.im.bin`, `out.dm.bin`, and `io.in`
+as inputs. It produces I/O output and the execution log `journal.log`.
 
-### Lisp -> ASM (`translator/lisp/translator.py`)
+### Lisp to assembly (`translator/lisp/translator.py`)
 
-Инвариант кодогенерации: значение любого выражения оказывается в `D0`.
+The code generator maintains one invariant. The value of every expression ends up
+in `D0`.
 
-Вложенные выражения вычисляются через стек. Для бинарной операции `(op a b)`
-сначала вычисляется правый операнд и кладётся на стек, затем левый (он
-оказывается в D0), правый снимается со стека в D1, и выполняется операция.
-Порядок выбран так, чтобы для некоммутативных `-` и `/` получалось `D0 = a op b`,
-а не наоборот.
+Nested expressions use the stack. For a binary operation `(op a b)`, the generated
+code evaluates the right operand first and pushes it onto the stack. It then
+evaluates the left operand, leaving the result in D0, pops the right operand into
+D1, and performs the operation. This order ensures that noncommutative operations
+such as `-` and `/` compute `D0 = a op b` with the operands in the correct order.
 
-Пример - `(+ 2 3)`:
+For example, `(+ 2 3)` compiles to the following instructions.
 
-```
+```asm
 mov.l #3, D0
 mov.l D0, -(SP)
 mov.l #2, D0
@@ -199,19 +229,20 @@ mov.l (SP)+, D1
 add.l D1, D0
 ```
 
-**Массивы.** `alloc` резервирует область в DM (с адреса `0x2000`) и запоминает
-адрес первого элемента. Доступ к элементу - вычисление адреса `base + i*4` арифметикой
-(индекс умножается на 4 через `mul`), затем чтение/запись по этому адресу:
+**Arrays.** The `alloc` form reserves a region in DM (starting at `0x2000`) and
+records the address of the first element. To access an element, the generated
+code computes `base + i*4` using `mul` to multiply the index by 4. It then reads
+from or writes to the resulting address.
 
-```
-(lget arr i)    ; -> D0 = память[base + i*4]
-(lset arr i v)  ; память[base + i*4] = v
+```lisp
+(lget arr i)    ; -> D0 = memory[base + i*4]
+(lset arr i v)  ; memory[base + i*4] = v
 ```
 
-**Рекурсия.** Функция (`defun`) обарачивается переходом (jmp) через тело, чтобы при
-линейном проходе тело не исполнялось:
+**Recursion.** The compiler places a jump (`jmp`) before each function defined
+with `defun` so that sequential execution skips the function body.
 
-```
+```asm
 jmp over
 fun:
    ; body
@@ -219,104 +250,123 @@ fun:
 over:
 ```
 
-Параметры функции лежат на стеке и адресуются относительно FP. Каждый вызов
-(`call`) сохраняет старый FP и адрес возврата на стеке и заводит новый кадр (логика call),
-поэтому рекурсивные вызовы не затирают параметры друг друга. Параметр номер `i`
-(слева, считая с 0) из `n` аргументов доступен по смещению `(n-i)*4` от FP. После
-возврата аргументы снимаются со стека (`add #n*4, SP`) - логика ret.
+Function parameters reside on the stack and are addressed relative to FP.
+Each `call` saves the old FP and the return address on the stack, then creates a
+new frame. Recursive calls can therefore use their own parameters without
+overwriting those of other calls. For a function with `n` arguments, parameter
+`i` (counting from 0 on the left) is at offset `(n-i)*4` from FP. After the
+function returns, the return sequence removes the arguments from the stack
+with `add #n*4, SP`.
 
-### ASM -> байты (`translator/asm/translator.py`)
+### Assembly to bytes (`translator/asm/translator.py`)
 
-Двухпроходный ассемблер. Первый проход вычисляет адреса всех меток (зная длину
-каждой инструкции через `instr_size`). Второй проход генерирует байты, подставляя
-вычисленные адреса в переходы.
+The assembler makes two passes. The first computes the addresses of all labels
+using `instr_size` to determine each instruction's length. The second emits bytes,
+substituting the computed addresses into jump instructions.
 
-Помимо `assemble`, транслятор предоставляет:
-- `code_hex(text)` - отладочный листинг `<addr> - <HEXCODE> - <mnemonic>`
-- `disasm_map(text)` - отображение `{адрес: мнемоника}`, используется моделью для
-  печати мнемоники в журнале
+In addition to `assemble`, the translator provides two functions.
 
-**Формат бинарников (`binio.py`).** IM и DM сохраняются отдельными
-бинарными файлами (`write_im` / `write_dm`).
-- `out.im.bin` - последовательность байтов программы (как они лягут в IM).
-- `out.dm.bin` - образ памяти данных: байты с адреса 0 до максимального занятого
-  адреса. Cтроки размещаются с `0x1000`, а массивы с `0x2000`.
+- `code_hex(text)` produces a debugging listing in the format `<addr> - <HEXCODE> - <mnemonic>`.
+- `disasm_map(text)` returns an `{address: mnemonic}` mapping that the model uses
+  to print instruction mnemonics in the execution log.
+
+**Binary file format (`binio.py`).** The `write_im` and `write_dm` functions save
+IM and DM in separate binary files.
+
+- `out.im.bin` contains the program bytes in the order in which they appear in IM.
+- `out.dm.bin` contains the data memory image, including every byte from address 0
+  through the highest occupied address. Strings start at `0x1000` and arrays at
+  `0x2000`.
 
 ---
 
-## Модель процессора
+## Processor model
 
-Самая трудозатратная часть лабы. DataPath разнесён на два блока: исполнительный (EU) и
-интерфейса с памятью (BIU). 
+This part of the lab took the most time. I split the DataPath into two blocks,
+the execution unit (EU) and the bus interface unit (BIU), which handles memory
+access.
 
 ![DataPath: Execution Unit](./docs/EU.svg)
 
 ![DataPath: Bus Interface Unit](./docs/BIU.svg)
 
-Почти все управляющие сигналы на схемах опущены для читаемости. Подразумевается,
-что каждый регистр имеет свой latch, а каждый мультиплексор - набор
-сигналов, выбирающих шину, с которой он пропускает данные.
+For readability, the diagrams omit almost all control signals. Each register
+has its own latch signal, and each multiplexer has a set of signals that select
+the bus from which it forwards data.
 
-В целом, схема достаточно читаемой получилась, но добавлю несколько комментариев к схеме:
+The diagrams are largely self-explanatory, but a few design decisions deserve
+some additional detail.
 
-1. Вспомогательные регистры ALU - `alu_res`, `op1`, `op2` - добавлены для
-   упрощения микрокода: они позволяют вынести общие части микропрограмм разных
-   команд и адресаций в подпрограммы и тем самым сократить микрокод.
-2. Конструкция вокруг PC (сумматор + mux5). PC указывает на следующий байт,
-   который будет прочитан из памяти инструкций; части команды выровнены и читаются
-   по 1/2/4 байта, поэтому к PC прибавляется соответствующая величина в
-   зависимости от считываемой части. Варианты: `sum_shrt` с константой 1/2/4 -
-   обычное продвижение; `m5_br` + `sum_load` (пропустить значение с шины, не
-   суммируя) - для безусловного перехода `jmp`; `m5_br` + `sum_shrt` (2 младших
-   байта смещения со знаком) - для условных переходов; `m5_dr` + `sum_load` -
-   чтобы восстановить PC из памяти при возврате из подпрограммы.
-3. Адрес для сложных адресаций формируется на ALU и попадает в AR. Отдельный AGU
-   рассматривался, но признан избыточным - выигрыш был бы лишь в пред-декрементной
-   и пост-инкрементной адресациях.
+1. **Auxiliary ALU registers.** I added `alu_res`, `op1`, and `op2` to simplify
+   the microcode. They let me extract sequences shared by the microprograms for
+   different instructions and addressing modes into subroutines, reducing the
+   overall size of the microcode.
+2. **PC update logic (adder and mux5).** PC points to the next byte to be read
+   from instruction memory. Instruction fields are aligned and fetched in
+   units of 1, 2, or 4 bytes. The amount added to PC depends on the field being
+   fetched. The circuit supports the following cases.
 
-### Устройство управления
+   - `sum_shrt` with a constant of 1, 2, or 4 advances PC during sequential execution.
+   - `m5_br` with `sum_load` passes the bus value through without addition for
+     an unconditional `jmp`.
+   - `m5_br` with `sum_shrt` uses the low two bytes as a signed displacement
+     for conditional branches.
+   - `m5_dr` with `sum_load` restores PC from memory when returning from a subroutine.
+
+3. **Address calculation.** For complex addressing modes, the ALU computes the
+   effective address and places it in AR. I considered a separate address
+   generation unit (AGU), but decided the extra hardware was unnecessary.
+   Only predecrement and postincrement addressing would benefit.
+
+### Control unit
 
 ![Control Unit](./docs/CU.svg)
 
-Потактовая модель с микропрограммным управлением. Микрокод хранится в отдельном 
-бинарнике (`microcode-res.bin`), модель его исполняет. Результат работы CU
-на каждом такте - набор управляющих сигналов, уходящих в DataPath.
+The model simulates a microprogrammed processor one clock cycle at a time.
+It executes microcode stored in a separate binary file, `microcode-res.bin`.
+On each cycle, the CU produces a set of control signals for the DataPath.
 
-В памяти микрокода хранятся микрокоманды фиксированной длины (84 бита) с адресами
-по 9 бит. Счётчик микрокоманд µPC указывает на адрес следующей исполняемой
-микрокоманды.
+Microcode memory stores fixed-length 84-bit microinstructions at 9-bit addresses.
+The microprogram counter, µPC, points to the next microinstruction to execute.
 
-Два типа микрокоманд:
+There are two types of microinstructions.
 
-- **Simple** - набор сигналов + подстановки. Есть 4-битный регистр `reg`, в
-  который защёлкивается номер регистра из инструкции. Вместо явных сигналов для
-  mux1/mux2 или защёлок регистров можно подставить значение из `reg`, что
-  упрощает микрокод (одна микропрограмма работает с любым регистром).
-- **Branch** - переходы внутри микрокода: по совпадению части IR (или NZVC) с
-  шаблоном, по неготовности io/dm/im (`not_im_rdy` и т.п.), безусловно по
-  9-битному адресу, либо по ja1/ja2 для вложенности подпрограмм микрокода до
-  глубины 2.
+- **Simple** microinstructions specify a set of control signals and substitutions.
+  A 4-bit register, `reg`, latches the register number from the instruction.
+  The microcode can substitute the value of `reg` for explicit mux1/mux2 select
+  signals or register latch signals. This lets a single microprogram operate on
+  any register.
+- **Branch** microinstructions control execution within the microcode. They can
+  branch when part of IR or the NZVC flags match a pattern, or when I/O, DM,
+  or IM is not ready (`not_im_rdy`, etc.). They can also jump unconditionally
+  to a 9-bit address or use ja1/ja2 to support microcode subroutines nested up
+  to two levels deep.
 
-Подробнее про CU и структуру микрокода: [docs/control-unit.md](./docs/control-unit.md).
-Исходник микрокода: [microcode.txt](./processor_model/control_unit/microcode/microcode.txt).
+See [docs/control-unit.md](./docs/control-unit.md) for more information about the
+CU and the microcode layout.
 
-**Вход:** бинарный машинный код (IM), данные (DM), файл ввода (`io.in`).
-**Выход:** данные из портов вывода и журнал состояний.
+The microcode source is available in [microcode.txt](./processor_model/control_unit/microcode/microcode.txt).
 
-**Журнал** (`journal.log`): строка = такт (сигналы, состояния регистров, при
-выборке инструкции - её мнемоника); в начале - состояние входных портов, в конце -
-выходные порты в hex и str.
+**Inputs.** Binary machine code (IM), data (DM), and the input file (`io.in`).
+
+**Outputs.** Data from the output ports and a log of processor states.
+
+**Execution log (`journal.log`).** Each trace line represents one clock cycle
+and records the control signals and register states. On an instruction fetch,
+the line also includes the instruction mnemonic. The log begins with the state
+of the input ports and ends with the contents of the output ports in both
+hexadecimal and string form.
 
 ---
 
-## Тестирование
+## Testing
 
-Тестирование выполняется при помощи golden-тестов. Сравниваются дизассемблерный
-листинг и вывод симулятора.
+Golden tests compare the disassembly listing and simulator output against
+their expected values.
 
-Реализованные алгоритмы: `hello`, `cat`, `hello_user_name`, `sort`, арифметика
-двойной точности, и `prob2` - задача Project Euler №2: найти сумму чётных членов
-последовательности Фибоначчи, не превышающих четырёх миллионов
-(https://projecteuler.net/problem=2).
+The implemented programs and algorithms include `hello`, `cat`, `hello_user_name`,
+`sort`, double-precision arithmetic, and `prob2`. The last program solves
+[Project Euler Problem 2](https://projecteuler.net/problem=2) by finding the sum
+of the even Fibonacci terms whose values do not exceed four million.
 
-Файлы с тестами: [golden](./golden).
+The test files are in [golden](./golden).
